@@ -16,7 +16,7 @@ import type { TgCallback } from "@/services/bot-purchase";
 const KEY = "telegram.orderGroups";
 type Groups = Record<string, string>;
 
-async function readGroups(): Promise<Groups> {
+export async function readGroups(): Promise<Groups> {
   const row = await prisma.setting.findUnique({ where: { key: KEY } });
   const v = row?.value;
   if (!v || typeof v !== "object" || Array.isArray(v)) return {};
@@ -35,7 +35,7 @@ async function loadOrder(id: string): Promise<(GroupOrder & { id: string; locati
   const o = await prisma.order.findUnique({
     where: { id },
     select: {
-      id: true, number: true, source: true, fulfillment: true, status: true, total: true, address: true, note: true, scheduledFor: true, locationId: true,
+      id: true, number: true, source: true, fulfillment: true, status: true, total: true, address: true, deliveryLat: true, deliveryLng: true, note: true, scheduledFor: true, locationId: true,
       location: { select: { name: true } }, table: { select: { number: true } }, customer: { select: { name: true, phone: true } },
       payments: { select: { method: true, status: true }, orderBy: { createdAt: "asc" }, take: 1 },
       items: { select: { quantity: true, modifiers: true, product: { select: { name: true } } }, orderBy: { id: "asc" } },
@@ -44,7 +44,7 @@ async function loadOrder(id: string): Promise<(GroupOrder & { id: string; locati
   if (!o) return null;
   return {
     id: o.id, locationId: o.locationId, number: o.number, source: o.source, fulfillment: o.fulfillment, status: o.status, total: Number(o.total),
-    location: o.location.name, address: o.address, table: o.table?.number ?? null, customerName: o.customer?.name ?? null, phone: o.customer?.phone ?? null,
+    location: o.location.name, address: o.address, geo: o.deliveryLat != null && o.deliveryLng != null ? { lat: o.deliveryLat, lng: o.deliveryLng } : null, table: o.table?.number ?? null, customerName: o.customer?.name ?? null, phone: o.customer?.phone ?? null,
     note: o.note, scheduledFor: o.scheduledFor, pay: o.payments[0] ?? null,
     items: o.items.map((i) => ({ name: i.product.name, quantity: i.quantity, modifiers: i.modifiers })),
   };
@@ -54,12 +54,17 @@ async function loadOrder(id: string): Promise<(GroupOrder & { id: string; locati
 export async function notifyOrderGroup(orderId: string): Promise<void> {
   try {
     if (!telegramConfigured()) return;
-    const o = await loadOrder(orderId);
+    const [o, groups] = await Promise.all([loadOrder(orderId), readGroups()]);
     if (!o) return;
-    const chat = await orderGroupChat(o.locationId);
+    const chat = groups[o.locationId] ?? groups["*"];
     if (!chat) return;
-    const r = await tgCall("sendMessage", { chat_id: chat, text: groupText(o), reply_markup: groupKeyboard(o.id, o.status, o), ...html });
-    if (!r.ok) console.error("[ORDER GROUP]", r.code, r.description);
+    const r = await tgCall<{ message_id: number }>("sendMessage", { chat_id: chat, text: groupText(o), reply_markup: groupKeyboard(o.id, o.status, o), ...html });
+    if (!r.ok) { console.error("[ORDER GROUP]", r.code, r.description); return; }
+    // точка на карте прямо в чате: нажал, и открылся навигатор
+    if (o.fulfillment === "DELIVERY" && o.geo) {
+      const l = await tgCall("sendLocation", { chat_id: chat, latitude: o.geo.lat, longitude: o.geo.lng, reply_parameters: { message_id: r.result.message_id, allow_sending_without_reply: true } });
+      if (!l.ok) console.error("[ORDER GROUP LOCATION]", l.code, l.description);
+    }
   } catch (e) { console.error("[ORDER GROUP]", e); }
 }
 
@@ -84,39 +89,44 @@ export async function handleGroupCommand(staff: StaffActor, chatId: string, text
   return groupTexts.unbound;
 }
 
+function redraw(cb: TgCallback, o: GroupOrder & { id: string }, by: { name: string; at: Date } | null) {
+  if (!cb.message) return Promise.resolve(null);
+  return tgCall("editMessageText", { chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: groupText(o, by), reply_markup: groupKeyboard(o.id, o.status, o), ...html });
+}
+
 /** Нажатие «Взяли в работу / Отгрузили / Отправили». true — кнопка наша. */
 export async function handleOrderGroupCallback(cb: TgCallback): Promise<boolean> {
   const p = parseCallback(cb.data);
   if (!p) return false;
   const answer = (text?: string, alert = false) => tgCall("answerCallbackQuery", { callback_query_id: cb.id, ...(text ? { text, show_alert: alert } : {}) });
-  const staff = await staffFor(String(cb.from.id));
+  const [staff, before] = await Promise.all([staffFor(String(cb.from.id)), loadOrder(p.orderId)]);
   if (!staff) { await answer(groupTexts.denied, true); return true; }
   if (!can(staff.role, "orders.manage")) { await answer(groupTexts.noRights, true); return true; }
-  const before = await loadOrder(p.orderId);
   if (!before) { await answer(groupTexts.gone, true); return true; }
 
   const steps = stepsTo(before.status, p.action);
+  if (steps === null) { await answer(groupTexts.cancelled, true); return true; }
+  if (steps.length === 0) { // старая кнопка: заказ уже дальше. Просто обновим сообщение
+    await Promise.all([answer(groupTexts.already), redraw(cb, before, null)]);
+    return true;
+  }
+
+  // сразу снимаем «часики» с кнопки: смена статуса (склад, оплата) занимает время
+  await answer(groupTexts.working);
   let failure: string | null = null;
-  if (steps === null) failure = groupTexts.cancelled;
-  else {
-    try {
-      for (const to of steps) await advanceOrder({ id: before.id, to }, { id: staff.id, role: staff.role, locationId: staff.locationId });
-    } catch (e) {
-      failure = e instanceof ApiError ? e.message : "Не удалось сменить статус, попробуйте ещё раз";
-      if (!(e instanceof ApiError)) console.error("[ORDER GROUP]", e);
-    }
+  try {
+    for (const to of steps) await advanceOrder({ id: before.id, to }, { id: staff.id, role: staff.role, locationId: staff.locationId });
+  } catch (e) {
+    failure = e instanceof ApiError ? e.message : "не удалось сменить статус, попробуйте ещё раз";
+    if (!(e instanceof ApiError)) console.error("[ORDER GROUP]", e);
   }
 
   // показываем настоящее состояние заказа: и после успеха, и после ошибки (например, его уже сдвинули в админке)
   const after = (await loadOrder(p.orderId)) ?? before;
   const moved = after.status !== before.status;
-  if (cb.message) {
-    const by = moved ? { name: staff.name, at: new Date() } : null;
-    await tgCall("editMessageText", {
-      chat_id: cb.message.chat.id, message_id: cb.message.message_id, text: groupText(after, by), reply_markup: groupKeyboard(after.id, after.status, after), ...html,
-    });
-  }
-  if (failure) await answer(failure, true);
-  else await answer(steps && steps.length === 0 ? groupTexts.already : groupTexts.done);
+  await Promise.all([
+    redraw(cb, after, moved ? { name: staff.name, at: new Date() } : null),
+    failure && cb.message ? tgCall("sendMessage", { chat_id: cb.message.chat.id, text: groupTexts.failed(after.number, failure), reply_parameters: { message_id: cb.message.message_id, allow_sending_without_reply: true } }) : null,
+  ]);
   return true;
 }

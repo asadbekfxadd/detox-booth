@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { groupCommand, groupKeyboard, groupText, itemLine, parseCallback, stepsTo, type GroupOrder } from "@/lib/order-group";
 
 const base: GroupOrder = {
-  number: 128, source: "WEB", fulfillment: "PICKUP", status: "NEW", total: 56000, location: "Vitamin B · Чиланзар", address: null, table: null,
+  number: 128, source: "WEB", fulfillment: "PICKUP", status: "NEW", total: 56000, location: "Vitamin B · Чиланзар", address: null, geo: null, table: null,
   customerName: "Азиз", phone: "+998901112233", note: null, scheduledFor: null, pay: { method: "CASH", status: "PENDING" },
   items: [{ name: "Яблоко-морковь", quantity: 2, modifiers: [{ name: "0,5 л" }] }, { name: "Чай «Янги Юль»", quantity: 1, modifiers: [] }],
 };
@@ -11,16 +11,27 @@ describe("сообщение «Поступил заказ»", () => {
   it("точка, состав и сумма", () => {
     const t = groupText(base);
     expect(t).toContain("Поступил заказ №128");
-    expect(t).toContain("📍 Vitamin B · Чиланзар");
+    expect(t).toContain("📍 Точка: Vitamin B · Чиланзар");
     expect(t).toContain("2× Яблоко-морковь (0,5 л)");
     expect(t).toContain("1× Чай «Янги Юль»");
     expect(t).toMatch(/56\s000 сум/);
     expect(t).toContain("Самовывоз");
   });
   it("доставка с адресом, стол и время «к»", () => {
-    expect(groupText({ ...base, fulfillment: "DELIVERY", address: "Мирзо Улугбек, 5" })).toContain("Доставка: Мирзо Улугбек, 5");
+    expect(groupText({ ...base, fulfillment: "DELIVERY", address: "Мирзо Улугбек, 5" })).toContain("🏠 Мирзо Улугбек, 5");
     expect(groupText({ ...base, source: "TABLE", table: 7 })).toContain("Стол №7");
     expect(groupText({ ...base, scheduledFor: new Date("2026-11-29T10:30:00Z") })).toContain("К 15:30");
+  });
+  it("доставка: куда отправлять, ссылки на карту с меткой клиента", () => {
+    const t = groupText({ ...base, fulfillment: "DELIVERY", geo: { lat: 41.311081, lng: 69.240562 }, address: "3 подъезд, 5 этаж" });
+    expect(t).toContain("Куда отправлять");
+    expect(t).toContain("yandex.com/maps/?pt=69.240562,41.311081&amp;z=17&amp;l=map"); // & экранирован для разметки Telegram
+    expect(t).toContain("google.com/maps?q=41.311081,69.240562");
+    expect(t).toContain("🏠 3 подъезд, 5 этаж");
+  });
+  it("доставка без метки и адреса просит позвонить клиенту; самовывоз без «куда»", () => {
+    expect(groupText({ ...base, fulfillment: "DELIVERY" })).toContain("Место не указано, позвоните клиенту");
+    expect(groupText(base)).not.toContain("Куда отправлять");
   });
   it("текст от людей экранируется", () => {
     const t = groupText({ ...base, customerName: "<b>Вася</b>", note: "без <льда> & сахара", items: [{ name: "Мохито <b>", quantity: 1, modifiers: [] }] });

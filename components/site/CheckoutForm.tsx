@@ -15,6 +15,11 @@ import type { ZoneLike } from "@/lib/delivery";
 import type { QuotedLine } from "@/services/catalog";
 import { bridgePicks, deliveryGap, type UpsellPick } from "@/lib/upsell";
 import { GoalBar, PickRow } from "./CartAdvice";
+import dynamic from "next/dynamic";
+import type { Pin } from "./LocationPicker";
+
+// карта грузится только когда выбрана доставка, и только в браузере
+const LocationPicker = dynamic(() => import("./LocationPicker").then((m) => m.LocationPicker), { ssr: false, loading: () => <p className="text-sm text-forest/60">Загружаем карту…</p> });
 
 const field = "w-full rounded-xl border border-forest/20 bg-white px-4 py-3 text-sm font-medium text-forest outline-none placeholder:text-forest/45 focus:border-orange";
 const LS = "detox-customer";
@@ -25,7 +30,7 @@ const slotLabel = (iso: string, nowIso: string) => {
   return day(iso) === day(nowIso) ? t : `завтра, ${t}`;
 };
 
-export function CheckoutForm({ locationName, locationId, leadMin = 15, providers = [], zones = [] }: { locationName: string; locationId: string; leadMin?: number; providers?: { id: string; label: string }[]; zones?: ZoneLike[] }) {
+export function CheckoutForm({ locationName, locationId, center = null, leadMin = 15, providers = [], zones = [] }: { locationName: string; locationId: string; center?: Pin | null; leadMin?: number; providers?: { id: string; label: string }[]; zones?: ZoneLike[] }) {
   const router = useRouter();
   const { lines, clear } = useCart();
   const mounted = useMounted();
@@ -34,6 +39,7 @@ export function CheckoutForm({ locationName, locationId, leadMin = 15, providers
   const [referrer, setReferrer] = useState("");
   const [fulfillment, setFulfillment] = useState<"PICKUP" | "DELIVERY">("PICKUP");
   const [address, setAddress] = useState("");
+  const [pin, setPin] = useState<Pin | null>(null);
   const [zoneId, setZoneId] = useState(zones[0]?.id ?? "");
   const zone = fulfillment === "DELIVERY" && zones.length > 0 ? zoneId : undefined;
   const online = providers.length > 0;
@@ -50,8 +56,6 @@ export function CheckoutForm({ locationName, locationId, leadMin = 15, providers
   const [busy, setBusy] = useState(false);
   const [when, setWhen] = useState("asap");
   const [note, setNote] = useState("");
-  const [hasGeo, setHasGeo] = useState(false);
-  const [useGeo, setUseGeo] = useState(true);
   const { slots, nowIso } = useMemo(() => { const n = nowMs(); return { slots: mounted ? buildSlots(n, leadMin) : [], nowIso: new Date(n).toISOString() }; }, [mounted, leadMin]);
   const lock = useRef(false);
 
@@ -65,7 +69,7 @@ export function CheckoutForm({ locationName, locationId, leadMin = 15, providers
     // в Telegram подставляем имя и подтверждённый номер (то, что человек уже ввёл сам, не затираем)
     getInitData().then((d) => d ? tgPrefillAction(d) : null).then((p) => {
       if (!alive || !p) return;
-      setName((cur) => cur || p.name); setPhone((cur) => cur || p.phone); setHasGeo(p.hasGeo);
+      setName((cur) => cur || p.name); setPhone((cur) => cur || p.phone);
     });
     return () => { alive = false; };
   }, []);
@@ -96,9 +100,10 @@ export function CheckoutForm({ locationName, locationId, leadMin = 15, providers
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (lock.current) return;
+    if (fulfillment === "DELIVERY" && !pin && address.trim().length < 6) { setError("Отметьте на карте, куда привезти заказ"); return; }
     lock.current = true; setBusy(true); setError(null);
     try {
-      const r = await placeOrderAction({ items: lines, promoCode: promo, fulfillment, zoneId: zone, name, phone, address, method, provider: method === "ONLINE" ? providerId || undefined : undefined, referrerPhone: referrer || undefined, scheduledFor: when === "asap" ? null : when, note: note || undefined, useGeo: hasGeo && useGeo }, await getInitData());
+      const r = await placeOrderAction({ items: lines, promoCode: promo, fulfillment, zoneId: zone, name, phone, address: fulfillment === "DELIVERY" ? address : undefined, lat: fulfillment === "DELIVERY" ? pin?.lat : undefined, lng: fulfillment === "DELIVERY" ? pin?.lng : undefined, method, provider: method === "ONLINE" ? providerId || undefined : undefined, referrerPhone: referrer || undefined, scheduledFor: when === "asap" ? null : when, note: note || undefined }, await getInitData());
       if ("error" in r) { setError(r.error); return; }
       try { localStorage.setItem(LS, JSON.stringify({ name, phone })); } catch { /* необязательно */ }
       rememberOrder(r.orderId);
@@ -146,9 +151,11 @@ export function CheckoutForm({ locationName, locationId, leadMin = 15, providers
               {zones.map((z) => <option key={z.id} value={z.id}>{z.name} · {z.fee > 0 ? sum(z.fee) : "бесплатно"}{z.minOrder > 0 ? ` · от ${sum(z.minOrder)}` : ""}{z.freeFrom ? ` · бесплатно от ${sum(z.freeFrom)}` : ""}</option>)}
             </select>
           )}
-          {fulfillment === "DELIVERY" && <textarea className={field} aria-label="Адрес доставки" rows={2} placeholder="Адрес доставки: улица, дом, ориентир" value={address} onChange={(e) => setAddress(e.target.value)} required minLength={6} maxLength={200} />}
-          {fulfillment === "DELIVERY" && hasGeo && (
-            <label className="flex items-start gap-2 text-sm text-forest/80"><input type="checkbox" className="mt-1" checked={useGeo} onChange={(e) => setUseGeo(e.target.checked)} />Показать курьеру, где я нахожусь (приблизительно, на карте). Адрес всё равно напишите.</label>
+          {fulfillment === "DELIVERY" && (
+            <div className="space-y-3">
+              <LocationPicker value={pin} onChange={(p) => { setPin(p); if (p) setError(null); }} center={center} />
+              <input className={field} aria-label="Подъезд, этаж, ориентир" placeholder={pin ? "Подъезд, этаж, ориентир (необязательно)" : "Если карта не открылась, напишите адрес: улица, дом, ориентир"} value={address} onChange={(e) => setAddress(e.target.value)} maxLength={200} />
+            </div>
           )}
         </section>
 

@@ -73,6 +73,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         )}
         {o.payment && <p className="text-sm text-forest/60">Оплата: {o.payment.method === "ONLINE" ? "онлайн" : `${METHOD_LABEL[o.payment.method]} при получении`} · {PAY_LABEL[o.payment.status]}</p>}
         {delivery && o.address && <p className="text-sm text-forest/60">Адрес доставки: {o.address}</p>}
+        {delivery && !o.address && <p className="text-sm text-forest/60">Доставим на отмеченное вами место на карте.</p>}
         {!delivery && o.location.address && <p className="text-sm text-forest/60">Забрать: {o.location.name}, {o.location.address}</p>}
         {o.note && <p className="text-sm text-forest/70">Ваш комментарий: {o.note}</p>}
         {o.pointsEarned > 0 && <p className="text-sm font-semibold text-forest">Начислено баллов: {o.pointsEarned}</p>}

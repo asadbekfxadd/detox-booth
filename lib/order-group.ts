@@ -1,4 +1,5 @@
 import { escapeHtml } from "@/lib/telegram";
+import { coordMapsUrl, googleCoordUrl } from "@/lib/geo";
 
 /**
  * Рабочая группа точки: бот пишет «Поступил заказ» (точка, состав, сумма) и держит под сообщением кнопки процесса
@@ -18,7 +19,7 @@ const FLOW = ["NEW", "CONFIRMED", "PREPARING", "READY", "COMPLETED"] as const;
 export type GroupItem = { name: string; quantity: number; modifiers: unknown };
 export type GroupOrder = {
   number: number; source: string; fulfillment: string; status: string; total: number;
-  location: string; address: string | null; table: number | null;
+  location: string; address: string | null; geo: { lat: number; lng: number } | null; table: number | null;
   customerName: string | null; phone: string | null; note: string | null; scheduledFor: Date | null;
   pay: { method: string; status: string } | null;
   items: GroupItem[];
@@ -56,11 +57,20 @@ function stateLine(o: GroupOrder, by?: { name: string; at: Date } | null): strin
 export function groupText(o: GroupOrder, by?: { name: string; at: Date } | null): string {
   const delivery = o.fulfillment === "DELIVERY";
   const head = o.status === "NEW" ? `🆕 <b>Поступил заказ №${o.number}</b>` : `<b>Заказ №${o.number}</b>`;
-  const how = delivery ? `🛵 Доставка${o.address ? `: ${e(o.address)}` : ""}` : o.table != null ? `🍽 Стол №${o.table}` : "🏃 Самовывоз";
+  const how = delivery ? "🛵 Доставка" : o.table != null ? `🍽 Стол №${o.table}` : "🏃 Самовывоз";
+  // куда отправлять: метка клиента на карте (ссылки открывают навигатор) и, если есть, подъезд/этаж/ориентир
+  const where = delivery
+    ? [
+        ...(o.geo ? [`📌 Куда отправлять: <a href="${e(coordMapsUrl(o.geo.lat, o.geo.lng))}">Яндекс Карты</a> · <a href="${e(googleCoordUrl(o.geo.lat, o.geo.lng))}">Google</a>`] : []),
+        ...(o.address ? [`🏠 ${e(o.address)}`] : []),
+        ...(!o.geo && !o.address ? ["📌 Место не указано, позвоните клиенту"] : []),
+      ]
+    : [];
   const lines = [
     head,
-    `📍 ${e(o.location)}`,
+    `📍 Точка: ${e(o.location)}`,
     how,
+    ...where,
     ...(o.scheduledFor ? [`⏰ К ${time(o.scheduledFor)}`] : []),
     "",
     ...o.items.map(itemLine),
@@ -116,6 +126,8 @@ export const groupTexts = {
   gone: "Заказ не найден.",
   cancelled: "Заказ отменён: двигать его нельзя.",
   already: "Уже сделано",
+  working: "⏳ Обновляю заказ…",
+  failed: (n: number, why: string) => `❌ Заказ №${n}: ${why}`,
   done: "Готово",
   bindDenied: "Привязать группу заказов может сотрудник с правом работать с заказами.",
   bound: (where: string) => `✅ Готово: новые заказы ${where} будут приходить сюда. Кнопки под заказом: «Взяли в работу» → «Отгрузили» → «Отправили».\nОтключить: «заказы не сюда».`,
