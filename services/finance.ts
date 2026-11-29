@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { canSwitchLocation } from "@/lib/rbac";
 import { startOfDay, type Range } from "@/services/dashboard";
 import { getLoyaltySettings } from "@/lib/loyalty-settings";
+import { change, financeKpis, previousRange } from "@/lib/finance-kpi";
 
 const TZ = 5 * 3600000;
 const DAY = 86400000;
@@ -17,26 +18,32 @@ async function safeAudit(p: Parameters<typeof audit>[0]) {
   try { await audit(p); } catch (e) { console.error("[AUDIT ERROR]", e); }
 }
 
+export const TAX_KEY = "finance.taxRate";
 export const EXPENSE_LABEL: Record<string, string> = { RENT: "Аренда", SALARY: "Зарплата", UTILITIES: "Коммунальные", MARKETING: "Маркетинг", DELIVERY: "Доставка", OTHER: "Прочее" };
 export const REASON_LABEL: Record<string, string> = { EXPIRED: "Истёк срок", SPOILED: "Испортилось", DAMAGED: "Повреждено", PRODUCTION_WASTE: "Потери при готовке", EMPLOYEE_ERROR: "Ошибка сотрудника", OTHER: "Прочее" };
 
-export async function getFinance(r: Range, locationId: string | null) {
+async function core(r: Range, locationId: string | null) {
   const loc = locationId ? { locationId } : {};
-  const [orders, refunds, wo, woBy, expenses, acc] = await Promise.all([
+  const [orders, refunds, wo, woBy, expenses, acc, taxRow] = await Promise.all([
     prisma.order.findMany({
       where: { ...loc, status: "COMPLETED", createdAt: { gte: r.from, lt: r.to } },
-      select: { total: true, cogs: true, discount: true, deliveryFee: true, createdAt: true, payments: { where: { status: "PAID" }, select: { method: true, amount: true } } },
+      select: { total: true, cogs: true, discount: true, deliveryFee: true, serviceFee: true, createdAt: true, payments: { where: { status: "PAID" }, select: { method: true, amount: true } } },
     }),
     prisma.payment.aggregate({ where: { status: "REFUNDED", order: { ...loc, createdAt: { gte: r.from, lt: r.to } } }, _sum: { amount: true }, _count: true }),
     prisma.writeOff.aggregate({ where: { ...loc, createdAt: { gte: r.from, lt: r.to } }, _sum: { cost: true } }),
     prisma.writeOff.groupBy({ by: ["reason"], where: { ...loc, createdAt: { gte: r.from, lt: r.to } }, _sum: { cost: true }, orderBy: { _sum: { cost: "desc" } } }),
     prisma.expense.findMany({ where: { ...loc, date: { gte: r.from, lt: r.to } }, orderBy: { date: "desc" }, include: { location: { select: { name: true } } } }),
     locationId ? Promise.resolve(null) : prisma.loyaltyAccount.aggregate({ _sum: { points: true } }),
+    prisma.setting.findUnique({ where: { key: TAX_KEY } }),
   ]);
   const revenue = orders.reduce((a, o) => a + Number(o.total), 0);
   const cogs = orders.reduce((a, o) => a + Number(o.cogs), 0);
   const discounts = orders.reduce((a, o) => a + Number(o.discount), 0);
   const delivery = orders.reduce((a, o) => a + Number(o.deliveryFee), 0);
+  const serviceFees = orders.reduce((a, o) => a + Number(o.serviceFee), 0);
+  // заказы без себестоимости (у продукта нет рецепта): стоимость продуктов по ним 0, а прибыль выглядит как 100%
+  const uncostedOrders = orders.filter((o) => Number(o.cogs) <= 0 && Number(o.total) > 0);
+  const uncosted = { orders: uncostedOrders.length, revenue: uncostedOrders.reduce((a, o) => a + Number(o.total), 0) };
   const gross = revenue - cogs;
   const woTotal = Number(wo._sum.cost ?? 0);
   const expTotal = expenses.reduce((a, e) => a + Number(e.amount), 0);
@@ -51,10 +58,16 @@ export async function getFinance(r: Range, locationId: string | null) {
   for (const o of orders) for (const p of o.payments) pay[p.method] += Number(p.amount);
   const expBy = new Map<string, number>();
   for (const e of expenses) expBy.set(e.category, (expBy.get(e.category) ?? 0) + Number(e.amount));
+  const taxRate = typeof taxRow?.value === "number" && taxRow.value >= 0 && taxRow.value <= 100 ? taxRow.value : 0;
+  const k = financeKpis({
+    revenue, cogs, gross, discounts, orders: orders.length, writeOffs: woTotal, expenses: expTotal,
+    expenseBy: Object.fromEntries(expBy), days: Math.max(1, Math.round((r.to.getTime() - r.from.getTime()) / DAY)), taxRate, uncosted,
+  });
   const pointValue = acc ? (await getLoyaltySettings(prisma)).pointValue : 0;
 
   return {
-    revenue, cogs, gross, discounts, delivery, orders: orders.length,
+    revenue, cogs, gross, discounts, delivery, serviceFees, orders: orders.length,
+    taxRate, tax: k.tax, netAfterTax: k.netAfterTax, netAfterTaxMargin: k.netAfterTaxMargin, kpis: k.kpis, uncosted, costCoverage: k.costCoverage,
     writeOffs: woTotal, writeOffsByReason: woBy.map((w) => ({ reason: w.reason, cost: Number(w._sum.cost ?? 0) })),
     expenses: expTotal, expensesByCategory: [...expBy.entries()].map(([category, amount]) => ({ category, name: EXPENSE_LABEL[category], amount })).sort((a, b) => b.amount - a.amount),
     net, netMargin: revenue ? (net / revenue) * 100 : 0, grossMargin: revenue ? (gross / revenue) * 100 : 0,
@@ -63,6 +76,16 @@ export async function getFinance(r: Range, locationId: string | null) {
     loyaltyLiability: acc ? (acc._sum.points ?? 0) * pointValue : null,
     byDay: [...days.entries()].map(([d, v]) => ({ date: dayIso(d), label: dayLabel(d), ...v })),
     expenseRows: expenses.map((e) => ({ id: e.id, date: e.date, category: e.category, amount: Number(e.amount), note: e.note, location: e.location?.name ?? "Общий" })),
+  };
+}
+
+/** Финансы за период и сравнение с предыдущим периодом такой же длины */
+export async function getFinance(r: Range, locationId: string | null) {
+  const p = previousRange(r.from, r.to);
+  const [cur, prev] = await Promise.all([core(r, locationId), core({ key: "custom", from: p.from, to: p.to }, locationId)]);
+  return {
+    ...cur,
+    prev: { revenue: prev.revenue, gross: prev.gross, net: prev.net, orders: prev.orders, revenueChange: change(cur.revenue, prev.revenue), grossChange: change(cur.gross, prev.gross), netChange: change(cur.net, prev.net), ordersChange: change(cur.orders, prev.orders) },
   };
 }
 

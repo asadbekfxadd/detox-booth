@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { netLineRevenues } from "@/lib/net-revenue";
 
 const TZ = 5 * 3600000; // Ташкент UTC+5
 const DAY = 86400000;
@@ -25,7 +26,7 @@ export async function getDashboard(r: Range, locationId: string | null) {
     prisma.order.findMany({
       where: { ...loc, status: "COMPLETED", createdAt: { gte: r.from, lt: r.to } },
       select: {
-        locationId: true, total: true, cogs: true, customerId: true, createdAt: true,
+        locationId: true, total: true, cogs: true, deliveryFee: true, serviceFee: true, customerId: true, createdAt: true,
         items: { select: { quantity: true, unitPrice: true, product: { select: { name: true, category: { select: { name: true } } } } } },
       },
     }),
@@ -61,8 +62,9 @@ export async function getDashboard(r: Range, locationId: string | null) {
     const l = byLoc.get(o.locationId) ?? { revenue: 0, orders: 0 };
     l.revenue += t; l.orders += 1; byLoc.set(o.locationId, l);
     if (o.customerId) buyers.add(o.customerId);
-    for (const it of o.items) {
-      const sum = Number(it.unitPrice) * it.quantity;
+    const net = netLineRevenues(o.items.map((i) => ({ quantity: i.quantity, unitPrice: Number(i.unitPrice) })), { total: t, deliveryFee: Number(o.deliveryFee), serviceFee: Number(o.serviceFee) });
+    for (const [idx, it] of o.items.entries()) {
+      const sum = net[idx]; // после скидки, без доставки и сервисного сбора
       const cn = it.product.category.name;
       cats.set(cn, (cats.get(cn) ?? 0) + sum);
       const p = prods.get(it.product.name) ?? { qty: 0, revenue: 0 };

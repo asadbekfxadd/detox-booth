@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import type { Range } from "@/services/dashboard";
 import { REASON_LABEL } from "@/services/finance";
 import { netUnitCost } from "@/lib/yield";
+import { netLineRevenues } from "@/lib/net-revenue";
 
 const TZ = 5 * 3600000;
 const WEEKDAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
@@ -16,7 +17,7 @@ export async function getAnalytics(r: Range, locationId: string | null) {
     prisma.order.findMany({
       where: { ...loc, status: "COMPLETED", createdAt: range },
       select: {
-        locationId: true, customerId: true, total: true, cogs: true, discount: true, promoCode: true, source: true, fulfillment: true, createdAt: true,
+        locationId: true, customerId: true, total: true, cogs: true, discount: true, deliveryFee: true, serviceFee: true, promoCode: true, source: true, fulfillment: true, createdAt: true,
         payments: { where: { status: "PAID" }, select: { method: true, amount: true } },
         items: { select: { productId: true, quantity: true, unitPrice: true, product: { select: { name: true, category: { select: { name: true } } } } } },
       },
@@ -59,9 +60,10 @@ export async function getAnalytics(r: Range, locationId: string | null) {
     discountTotal += Number(o.discount);
     if (o.promoCode) { promoOrders++; promoDiscount += Number(o.discount); }
     if (o.customerId) { const s = spend.get(o.customerId) ?? { orders: 0, spent: 0 }; s.orders++; s.spent += t; spend.set(o.customerId, s); }
-    for (const it of o.items) {
+    const net = netLineRevenues(o.items.map((i) => ({ quantity: i.quantity, unitPrice: Number(i.unitPrice) })), { total: t, deliveryFee: Number(o.deliveryFee), serviceFee: Number(o.serviceFee) });
+    for (const [idx, it] of o.items.entries()) {
       const p = prods.get(it.productId) ?? { name: it.product.name, category: it.product.category.name, qty: 0, revenue: 0 };
-      p.qty += it.quantity; p.revenue += Number(it.unitPrice) * it.quantity; prods.set(it.productId, p);
+      p.qty += it.quantity; p.revenue += net[idx]; prods.set(it.productId, p);
     }
   }
 

@@ -26,7 +26,9 @@ export async function GET(req: Request) {
       rows.push(line("Дата", "Заказов", "Выручка", "Валовая прибыль", "Расходы"));
       for (const d of f.byDay) rows.push(line(d.date, d.orders, Math.round(d.revenue), Math.round(d.profit), Math.round(d.expenses)));
       rows.push("", line("Итого", f.orders, Math.round(f.revenue), Math.round(f.gross), Math.round(f.expenses)));
-      rows.push(line("Себестоимость", Math.round(f.cogs)), line("Списания", Math.round(f.writeOffs)), line("Чистая прибыль", Math.round(f.net)));
+      rows.push(line("Себестоимость", Math.round(f.cogs)), line("Списания", Math.round(f.writeOffs)), line("Прибыль до налога", Math.round(f.net)), line("Налог", Math.round(f.tax)), line("Чистая прибыль после налога", Math.round(f.netAfterTax)));
+      rows.push("", line("Показатель", "Значение"));
+      for (const k of f.kpis) rows.push(line(k.label, k.value == null ? "" : k.unit === "pct" ? `${k.value.toFixed(1)}%` : Math.round(k.value)));
       rows.push("", line("Расходы: дата", "Категория", "Точка", "Комментарий", "Сумма"));
       for (const e of f.expenseRows) rows.push(line(e.date.toISOString().slice(0, 10), EXPENSE_LABEL[e.category], e.location, e.note ?? "", Math.round(e.amount)));
     } else {

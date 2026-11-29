@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { netLineRevenues } from "@/lib/net-revenue";
 import { startOfDay, type Range } from "@/services/dashboard";
 
 const TZ = 5 * 3600000;
@@ -9,7 +10,7 @@ export async function getSales(r: Range, locationId: string | null) {
   const orders = await prisma.order.findMany({
     where: { ...loc, status: "COMPLETED", createdAt: { gte: r.from, lt: r.to } },
     select: {
-      total: true, discount: true, createdAt: true, source: true,
+      total: true, discount: true, deliveryFee: true, serviceFee: true, createdAt: true, source: true,
       items: { select: { quantity: true, unitPrice: true, product: { select: { name: true, category: { select: { name: true } } } } } },
     },
   });
@@ -21,9 +22,10 @@ export async function getSales(r: Range, locationId: string | null) {
     const x = days.get(startOfDay(o.createdAt.getTime()));
     if (x) { x.orders++; x.revenue += Number(o.total); x.discount += Number(o.discount); }
     src[o.source].orders++; src[o.source].revenue += Number(o.total);
-    for (const it of o.items) {
+    const net = netLineRevenues(o.items.map((i) => ({ quantity: i.quantity, unitPrice: Number(i.unitPrice) })), { total: Number(o.total), deliveryFee: Number(o.deliveryFee), serviceFee: Number(o.serviceFee) });
+    for (const [idx, it] of o.items.entries()) {
       const p = prods.get(it.product.name) ?? { category: it.product.category.name, qty: 0, revenue: 0 };
-      p.qty += it.quantity; p.revenue += Number(it.unitPrice) * it.quantity; prods.set(it.product.name, p);
+      p.qty += it.quantity; p.revenue += net[idx]; prods.set(it.product.name, p);
     }
   }
   const revenue = orders.reduce((a, o) => a + Number(o.total), 0);
