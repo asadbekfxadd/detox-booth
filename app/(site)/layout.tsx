@@ -19,15 +19,18 @@ import { TelegramApp } from "@/components/site/TelegramApp";
 import { TelegramWelcome } from "@/components/site/TelegramWelcome";
 import { AutoLocate } from "@/components/site/AutoLocate";
 import { canLocateVisitor } from "@/lib/site-locate";
+import { Garland, Snow } from "@/components/site/NewYear";
+import { getNewYear } from "@/services/newyear";
 
 export const dynamic = "force-dynamic";
 
 const navLink = "rounded-full px-3.5 py-1.5 text-[15px] font-bold text-forest/80 transition-colors hover:bg-sand hover:text-forest";
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
-  const [{ locations, current, chosen }, table, brand, cats, booking, mixSizes, deals] = await Promise.all([getSiteLocation(), getCurrentTable(), getBrand(), listCategories(), bookingConfig(), getMixSizes(), Promise.all([prisma.promotion.count({ where: { isActive: true, onSite: true } }), prisma.happyHour.count({ where: { isActive: true } })]).then(([a, b]) => a + b > 0)]);
+  const [{ locations, current, chosen }, table, brand, cats, booking, mixSizes, ny, deals] = await Promise.all([getSiteLocation(), getCurrentTable(), getBrand(), listCategories(), bookingConfig(), getMixSizes(), getNewYear(), Promise.all([prisma.promotion.count({ where: { isActive: true, onSite: true } }), prisma.happyHour.count({ where: { isActive: true } })]).then(([a, b]) => a + b > 0)]);
   return (
-    <div className={`site flex min-h-screen flex-col${isDarkSite(brand) ? " site-neon" : ""}${brand.homeStyle === "cinema" ? " site-cinema" : ""}`}>
+    <div className={`site flex min-h-screen flex-col${isDarkSite(brand) ? " site-neon" : ""}${brand.homeStyle === "cinema" ? " site-cinema" : ""}${ny.on ? " site-ny" : ""}`}>
+      {ny.on && <Snow />}
       <TelegramApp />
       <TelegramWelcome currentId={current?.id ?? null} />
       <header className="sticky top-0 z-30 border-b border-forest/10 bg-cream">
@@ -55,6 +58,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
           <Link href="/locations" className={`${navLink} whitespace-nowrap`}>Точки</Link>
           <Link href="/orders" className={`${navLink} whitespace-nowrap`}>Мои заказы</Link>
         </nav>
+        {ny.on && <Garland />}
       </header>
       {!table && <AutoLocate enabled={!chosen && canLocateVisitor(locations)} />}
       {table && (
@@ -96,7 +100,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         <p aria-hidden className="display select-none whitespace-nowrap text-center text-[clamp(2.4rem,15vw,13rem)] font-black leading-[0.85] text-orange/15">{brand.name.toUpperCase()}</p>
         <div className="border-t border-white/10">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-white/60">
-            <span>© {brand.name}{brand.descriptor ? `, ${brand.descriptor}` : ""}</span>
+            <span>© {brand.name}{brand.descriptor ? `, ${brand.descriptor}` : ""}{ny.on ? " · С наступающим Новым годом! ❄" : ""}</span>
             {brand.instagram && <a href={`https://www.instagram.com/${brand.instagram}/`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 hover:text-white"><Icon name="instagram" size={16} />@{brand.instagram}</a>}
             <Link href="/login" className="hover:text-white">Вход для сотрудников</Link>
           </div>

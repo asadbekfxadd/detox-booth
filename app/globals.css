@@ -112,6 +112,29 @@ a.pop:hover, label.pop:hover { border-color: color-mix(in srgb, var(--color-fore
 @keyframes wiggle { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
 .wiggle:hover { animation: wiggle 0.4s ease-in-out 2; }
 
+/* Новый год: снег, гирлянда под шапкой, полоса с отсчётом. Включается классом site-ny на обёртке сайта. */
+.ny-snow { position: fixed; inset: 0; z-index: 25; overflow: hidden; pointer-events: none; }
+.ny-snow i { position: absolute; top: -12px; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%; background: radial-gradient(circle, #fff 35%, #b9d3e8 100%); box-shadow: 0 0 3px 1px rgb(90 140 190 / 0.55); opacity: 0.95; animation: ny-fall var(--d) linear var(--w) infinite; will-change: transform; }
+@keyframes ny-fall { to { transform: translate3d(var(--dx), 108vh, 0); } }
+@media (max-width: 640px) { .ny-snow i:nth-child(n + 15) { display: none; } }
+
+.ny-garland { position: absolute; left: 0; right: 0; top: 100%; z-index: 5; display: flex; height: 34px; overflow: hidden; pointer-events: none; list-style: none; margin: 0; padding: 0; }
+.ny-garland li { position: relative; flex: 0 0 30px; --c: #ff3b3b; }
+.ny-garland li:nth-child(4n + 2) { --c: #ffb000; }
+.ny-garland li:nth-child(4n + 3) { --c: #3fbf4a; }
+.ny-garland li:nth-child(4n) { --c: #4aa8ff; }
+.ny-garland li::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; height: 20px; border-bottom: 2px solid #0a3a1d; border-radius: 0 0 50% 50%; }
+.ny-garland li::after { content: ""; position: absolute; left: 50%; top: 5px; width: 9px; height: 14px; margin-left: -4.5px; border-radius: 50% 50% 50% 50% / 38% 38% 62% 62%; background: var(--c); box-shadow: 0 0 9px 2px color-mix(in srgb, var(--c) 65%, transparent); animation: ny-twinkle 2.4s ease-in-out infinite; }
+.ny-garland li:nth-child(3n)::after { animation-delay: -0.8s; }
+.ny-garland li:nth-child(3n + 1)::after { animation-delay: -1.6s; }
+@keyframes ny-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+.ny-banner { background: radial-gradient(60% 140% at 100% 0%, #124f2b 0%, transparent 70%), linear-gradient(120deg, var(--color-forest-deep), #0d4a27); border-bottom: 3px solid #d62839; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ny-snow { display: none; }
+  .ny-garland li::after { animation: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .arch-rise, .float, .spin-slow, .marquee-track, .wiggle:hover { animation: none !important; }
   .pop, .pop-card, .pop-card:hover, .btn, .btn:hover, .press, .press:hover { transition: none; transform: none; }

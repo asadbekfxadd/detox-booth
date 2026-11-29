@@ -180,7 +180,7 @@ export async function getPublicOrder(id: string) {
   return {
     id: o.id, number: o.number, status: o.status, fulfillment: o.fulfillment, address: o.address, createdAt: o.createdAt, scheduledFor: o.scheduledFor, note: o.note,
     location: o.location, customerName: o.customer?.name.split(" ")[0] ?? null,
-    courierName: o.courier?.name.split(" ")[0] ?? null, pickedUp: !!o.pickedUpAt,
+    courierName: o.courier?.name.split(" ")[0] ?? null, pickedUp: !!o.pickedUpAt, telegramLinked: !!o.telegramId,
     subtotal: Number(o.subtotal), discount: Number(o.discount), deliveryFee: Number(o.deliveryFee), total: Number(o.total), promoCode: o.promoCode, pointsEarned: o.pointsEarned,
     payment: pay ? { method: pay.method, status: pay.status } : null,
     payUrl: pay && pay.method === "ONLINE" && pay.status === "PENDING" && o.status === "NEW" ? repayUrl(pay.provider, { orderId: o.id, amount: Number(pay.amount), returnUrl: `${siteUrl()}/order/${o.id}` }) : null,

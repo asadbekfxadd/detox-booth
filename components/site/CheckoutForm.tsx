@@ -108,7 +108,8 @@ export function CheckoutForm({ locationName, locationId, center = null, leadMin 
       try { localStorage.setItem(LS, JSON.stringify({ name, phone })); } catch { /* необязательно */ }
       rememberOrder(r.orderId);
       clear();
-      if (r.payUrl) window.location.assign(r.payUrl); else router.push(`/order/${r.orderId}`);
+      // на онлайн-оплату уходим сразу; иначе страница заказа и оттуда переход в бота (там придут статусы)
+      if (r.payUrl) window.location.assign(r.payUrl); else router.push(`/order/${r.orderId}${r.botUrl ? "?tg=1" : ""}`);
     } catch {
       setError("Не удалось оформить заказ. Проверьте соединение и попробуйте ещё раз.");
     } finally { lock.current = false; setBusy(false); }

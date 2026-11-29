@@ -1,4 +1,5 @@
 import { escapeHtml } from "@/lib/telegram";
+import { newYearLine } from "@/lib/newyear";
 
 /** Тексты бота. HTML-разметка Telegram: всё, что пришло от людей (имена, названия), экранируем. */
 const sum = (n: number) => `${new Intl.NumberFormat("ru-RU").format(Math.round(n))} сум`;
@@ -25,6 +26,20 @@ export function kindForStatus(status: string): OrderKind | null {
   return status === "CONFIRMED" || status === "READY" || status === "COMPLETED" || status === "CANCELLED" ? status : null;
 }
 
+/** Клиент пришёл в бота по ссылке после заказа на сайте */
+export function orderLinkedMessage(o: OrderInfo & { status: string }): string {
+  const n = `<b>Заказ №${o.number}</b>`;
+  const state = STATUS_RU[o.status] ?? o.status;
+  if (o.status === "CANCELLED") return `${n} отменён.\nЕсли это неожиданно, свяжитесь с точкой «${e(o.location)}».`;
+  if (o.status === "COMPLETED") return `${n} уже выдан. Приятного аппетита! 🍹`;
+  return `Готово, заказ привязан 🎉\n${n}: ${state}\nСумма: ${sum(o.total)}\n${o.fulfillment === "DELIVERY" ? "Доставим по вашему адресу" : `Заберёте на точке: ${e(o.location)}`}.\nНапишем здесь, когда заказ подтвердят, приготовят и выдадут.`;
+}
+export const orderLinkTexts = {
+  taken: "Этот заказ уже привязан к другому аккаунту Telegram.",
+  old: "Эта ссылка устарела. Откройте меню и оформите новый заказ, а о его статусе мы напишем сюда.",
+  gone: "Заказ не нашли. Откройте меню и оформите новый, а о его статусе мы напишем сюда.",
+};
+
 export const STATUS_RU: Record<string, string> = { NEW: "принят", CONFIRMED: "подтверждён", PREPARING: "готовится", READY: "готов", COMPLETED: "выдан", CANCELLED: "отменён" };
 
 export type OrderBrief = { number: number; status: string; total: number; at: Date; summary: string };
@@ -41,8 +56,13 @@ export function locationsMessage(list: LocationInfo[]): string {
   return ["<b>Наши точки</b>", ...list.map((l) => `📍 <b>${e(l.name)}</b>${l.address ? `\n${e(l.address)}` : ""}${l.phone ? `\n${e(l.phone)}` : ""}`)].join("\n\n");
 }
 
-export const greeting = (brand: string, first: string) =>
-  `Привет, ${e(first)}! Это <b>${e(brand)}</b> 🍹\nВсё меню, свой микс, акции и бронь стола, как на сайте: нажмите «Открыть меню». Заказ можно оформить прямо здесь, а о его статусе мы напишем в этот чат.`;
+/** Праздничная строка для сообщений бота; в обычные дни пусто. daysLeft — из getNewYear(), null вне сезона */
+export const holiday = (daysLeft: number | null | undefined) => (daysLeft === null || daysLeft === undefined ? "" : `🎄 ${newYearLine(daysLeft)}`);
+
+export const NY_WISH = "🎁 С наступающим Новым годом!";
+
+export const greeting = (brand: string, first: string, daysLeft: number | null = null) =>
+  `${daysLeft === null ? "" : `${holiday(daysLeft)}\n\n`}Привет, ${e(first)}! Это <b>${e(brand)}</b> 🍹\nВсё меню, свой микс, акции и бронь стола, как на сайте: нажмите «Открыть меню». Заказ можно оформить прямо здесь, а о его статусе мы напишем в этот чат.`;
 
 export const helpText = "Что умеет бот:\n/menu: открыть меню и заказать\n/orders: ваши последние заказы\n/locations: адреса и телефоны точек\nКнопка «Поделиться номером» ускорит оформление заказа и привяжет баллы к вашему номеру, а «Где я» подскажет ближайшую точку.";
 export const thanksPhone = "Спасибо! Номер сохранён: он подставится при оформлении заказа.";

@@ -7,10 +7,11 @@ import { getSiteLocation, SITE_LOC_COOKIE } from "@/lib/site";
 import { quoteCart, type CartQuote } from "@/services/catalog";
 import { quoteWeb, createWebOrder, getOrdersBrief, type OrderBrief, type WebQuote } from "@/services/web-orders";
 import { toMessage } from "@/lib/errors";
-import { tgIdentity, tgPrefill, tgSaveLocation, type TgPrefill, type NearestInfo } from "@/services/telegram";
+import { botUsername, tgIdentity, tgPrefill, tgSaveLocation, type TgPrefill, type NearestInfo } from "@/services/telegram";
 import { clientIp } from "@/lib/client-ip";
 import { nearestForVisitor, type SiteNearest } from "@/lib/site-locate";
 import { hit } from "@/lib/rate-limit";
+import { orderBotUrl } from "@/lib/order-link";
 import { getCurrentTable } from "@/lib/site-table";
 import { createTableOrder, requestBill } from "@/services/tables";
 import { TABLE_COOKIE } from "@/lib/tables";
@@ -48,14 +49,17 @@ export async function checkoutQuoteAction(input: unknown): Promise<{ quote: WebQ
   } catch (e) { return { error: toMessage(e) }; }
 }
 
-export async function placeOrderAction(input: unknown, initData?: string | null): Promise<{ orderId: string; payUrl: string | null } | { error: string }> {
+export async function placeOrderAction(input: unknown, initData?: string | null): Promise<{ orderId: string; payUrl: string | null; botUrl: string | null } | { error: string }> {
   try {
     // защита от массовых фейковых заказов: не больше 8 заказов за 10 минут с одного адреса
     const lim = hit(`order:ip:${await clientIp()}`, 8, 10 * 60_000);
     if (!lim.ok) return { error: `Слишком много заказов с вашего устройства. Повторите через ${Math.ceil(lim.retryAfterSec / 60)} мин.` };
     const { current } = await getSiteLocation();
-    const r = await createWebOrder(input, current?.id ?? null, tgIdentity(initData));
-    return { orderId: r.orderId, payUrl: r.payUrl };
+    const tg = tgIdentity(initData);
+    const r = await createWebOrder(input, current?.id ?? null, tg);
+    // из браузера зовём в бота: там придут статусы заказа. В Telegram-приложении клиент уже в боте
+    const botUrl = tg ? null : orderBotUrl(await botUsername(), r.orderId);
+    return { orderId: r.orderId, payUrl: r.payUrl, botUrl };
   } catch (e) { return { error: toMessage(e) }; }
 }
 
