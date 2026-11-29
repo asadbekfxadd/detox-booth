@@ -67,3 +67,15 @@ export async function tgCall<T = unknown>(method: string, body: Record<string, u
 }
 
 export const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Что боту нужно получать от Telegram: сообщения, нажатия кнопок (закуп, заказы в группе) и смену статуса бота в чатах */
+export const WANTED_UPDATES = ["message", "callback_query", "my_chat_member"] as const;
+
+/**
+ * Чего не хватает в настройке вебхука. Пустой список у Telegram значит «по умолчанию» (приходит всё нужное),
+ * а явный список без callback_query означает, что кнопки под сообщениями бота молча не работают.
+ */
+export function missingUpdates(have: string[] | undefined | null): string[] {
+  if (!have || have.length === 0) return [];
+  return WANTED_UPDATES.filter((u) => !have.includes(u));
+}
