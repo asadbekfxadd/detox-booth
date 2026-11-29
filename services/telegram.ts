@@ -4,7 +4,7 @@ import { ApiError } from "@/lib/api";
 import { siteUrl } from "@/lib/site-url";
 import { getBrand } from "@/services/brand";
 import { normalizePhone, type Actor } from "@/services/pos";
-import { botToken, telegramConfigured, tgCall, verifyInitData, webhookSecret, type TgUser } from "@/lib/telegram";
+import { botToken, missingUpdates, telegramConfigured, tgCall, verifyInitData, webhookSecret, WANTED_UPDATES, type TgUser } from "@/lib/telegram";
 import { linkPayload } from "@/lib/tg-link";
 import { staffHelp } from "@/lib/bot-sales-messages";
 import { handlePurchaseCallback, handlePurchaseMessage, type TgCallback } from "@/services/bot-purchase";
@@ -245,7 +245,7 @@ export async function connectBot(user: Actor) {
   if (!siteUrl().startsWith("https://")) throw new ApiError(400, "Telegram работает только с https-адресом. Задайте SITE_URL с https:// (на Railway это домен сервиса).");
   const brand = await getBrand();
   const steps: [string, Record<string, unknown>][] = [
-    ["setWebhook", { url: `${siteUrl()}/api/telegram/webhook`, secret_token: webhookSecret(), allowed_updates: ["message", "callback_query", "my_chat_member"], max_connections: 20 }],
+    ["setWebhook", { url: `${siteUrl()}/api/telegram/webhook`, secret_token: webhookSecret(), allowed_updates: [...WANTED_UPDATES], max_connections: 20 }],
     ["setMyCommands", { commands: COMMANDS }],
     ["setChatMenuButton", { menu_button: { type: "web_app", text: "Меню", web_app: { url: `${siteUrl()}/` } } }],
     ["setMyShortDescription", { short_description: `${brand.name}: меню и заказ в Telegram`.slice(0, 120) }],
@@ -256,6 +256,25 @@ export async function connectBot(user: Actor) {
     if (!r.ok) throw new ApiError(502, `Telegram отклонил «${method}»: ${r.description}`);
   }
   await audit({ userId: user.id, action: "TELEGRAM_CONNECTED", entity: "Setting", newValue: { url: `${siteUrl()}/api/telegram/webhook` } });
+}
+
+/**
+ * При запуске сервера: если вебхук уже стоит на этот сайт, но Telegram не присылает нажатия кнопок (вебхук настроен давно,
+ * до появления кнопок), настраиваем заново. Чужой или отсутствующий вебхук не трогаем: подключает бота только владелец.
+ */
+export async function ensureWebhookUpdates(): Promise<"ok" | "fixed" | "skip"> {
+  try {
+    if (!telegramConfigured() || !siteUrl().startsWith("https://")) return "skip";
+    const url = `${siteUrl()}/api/telegram/webhook`;
+    const wh = await tgCall<{ url: string; allowed_updates?: string[] }>("getWebhookInfo");
+    if (!wh.ok || wh.result.url !== url) return "skip";
+    const missing = missingUpdates(wh.result.allowed_updates);
+    if (missing.length === 0) return "ok";
+    const r = await tgCall("setWebhook", { url, secret_token: webhookSecret(), allowed_updates: [...WANTED_UPDATES], max_connections: 20 });
+    if (!r.ok) { console.error("[TELEGRAM] не удалось обновить вебхук:", r.description); return "skip"; }
+    console.log("[TELEGRAM] вебхук обновлён: теперь приходят", missing.join(", "));
+    return "fixed";
+  } catch (e) { console.error("[TELEGRAM] проверка вебхука", e); return "skip"; }
 }
 
 export async function disconnectBot(user: Actor) {
