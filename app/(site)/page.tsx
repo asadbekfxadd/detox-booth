@@ -17,6 +17,8 @@ import { wideImageSet } from "@/lib/image-src";
 import { Lucky } from "@/components/site/Lucky";
 import { Icon, IconBadge, type IconName } from "@/components/site/Icon";
 import { teaMoodTile, withTeaTile } from "@/lib/tea-menu";
+import { NewYearBanner } from "@/components/site/NewYear";
+import { getNewYear } from "@/services/newyear";
 
 export const dynamic = "force-dynamic";
 
@@ -40,9 +42,10 @@ const ENERGY: [IconName, string][] = [["bolt", "Больше энергии"], [
 const PERKS: [IconName, string][] = [["apple", "Свежие фрукты"], ["leaf", "Натуральный вкус"], ["pulse", "Поддержка иммунитета"], ["users", "Для всей семьи"]];
 
 export default async function HomePage() {
-  const [{ locations, current }, brand] = await Promise.all([getSiteLocation(), getBrand()]);
+  const [{ locations, current }, brand, ny] = await Promise.all([getSiteLocation(), getBrand(), getNewYear()]);
   const [menu, cats, pop] = await Promise.all([listMenu(current?.id ?? null), listCategories(), popularIds()]);
-  if (brand.homeStyle === "classic") return <ClassicHome brand={brand} menu={menu} cats={cats} popular={pop} />;
+  const banner = ny.on ? <NewYearBanner daysLeft={ny.daysLeft} /> : null;
+  if (brand.homeStyle === "classic") return <>{banner}<ClassicHome brand={brand} menu={menu} cats={cats} popular={pop} /></>;
   const sellable = menu.filter((p) => p.available);
   const popular = pop ? pop.map((id) => sellable.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p) : [];
   const featured = (popular.length >= 4 ? popular : sellable).slice(0, 8);
@@ -61,6 +64,7 @@ export default async function HomePage() {
 
   return (
     <div>
+      {banner}
       {cinema && <CinemaScene name={brand.name} text={brand.heroText} photos={cinemaPhotos} place={current?.name ?? null} />}
       {/* Главный экран: солнечный круг, фото напитков, значки преимуществ */}
       {!cinema && <section className="relative isolate overflow-hidden bg-cream">

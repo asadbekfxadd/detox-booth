@@ -6,13 +6,15 @@ import { getBrand } from "@/services/brand";
 import { normalizePhone, type Actor } from "@/services/pos";
 import { botToken, missingUpdates, telegramConfigured, tgCall, verifyInitData, webhookSecret, WANTED_UPDATES, type TgUser } from "@/lib/telegram";
 import { linkPayload } from "@/lib/tg-link";
+import { linkVerdict, orderLinkPayload } from "@/lib/order-link";
+import { getNewYear } from "@/services/newyear";
 import { staffHelp } from "@/lib/bot-sales-messages";
 import { handlePurchaseCallback, handlePurchaseMessage, type TgCallback } from "@/services/bot-purchase";
 import { handleStaffGroupText, handleStaffText, linkStaff, staffFor } from "@/services/bot-sales";
 import { handleReportMessage } from "@/services/daily-report";
 import { handleGroupCommand, handleOrderGroupCallback } from "@/services/order-group";
 import { nearestLocation, roundCoord, validCoord, kmLabel } from "@/lib/geo";
-import { greeting, helpText, nearText, thanksGeo, kindForStatus, locationsMessage, orderMessage, ordersMessage, thanksPhone, unknownText, type OrderKind } from "@/lib/telegram-messages";
+import { greeting, helpText, nearText, thanksGeo, kindForStatus, locationsMessage, orderMessage, ordersMessage, NY_WISH, orderLinkTexts, orderLinkedMessage, thanksPhone, unknownText, type OrderKind } from "@/lib/telegram-messages";
 
 // ───────────── Mini App: кто открыл приложение ─────────────
 
@@ -166,8 +168,10 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
   if (cmd === "start") {
     const token = linkPayload(text.split(/\s+/)[1]);
     if (token) { await send(chatId, await linkStaff(token, me.id)); return; }
+    const orderId = orderLinkPayload(text.split(/\s+/)[1]);
+    if (orderId && (await linkOrder(orderId, me.id, chatId))) return;
   }
-  if (cmd === "start") { await send(chatId, greeting((await getBrand()).name, me.firstName), replyKeyboard(hasPhone, hasGeo)); await send(chatId, "Меню и заказ в один клик:", menuButton); return; }
+  if (cmd === "start") { const [brand, ny] = await Promise.all([getBrand(), getNewYear()]); await send(chatId, greeting(brand.name, me.firstName, ny.on ? ny.daysLeft : null), replyKeyboard(hasPhone, hasGeo)); await send(chatId, "Меню и заказ в один клик:", menuButton); return; }
   if (cmd === "menu") { await send(chatId, "Всё меню здесь:", menuButton); return; }
   if (cmd === "orders" || cmd === "мои заказы") {
     const rows = await ordersFor(me.id);
@@ -193,6 +197,42 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
   await send(chatId, unknownText, menuButton);
 }
 
+/**
+ * Клиент пришёл по ссылке после заказа на сайте: привязываем заказ к его Telegram, дальше статусы идут сюда.
+ * true — ответили (привязали или объяснили, почему нельзя); false — заказа нет, пусть сработает обычное приветствие.
+ */
+export async function linkOrder(orderId: string, tgId: string, chatId: string): Promise<boolean> {
+  const o = await prisma.order.findFirst({
+    where: { id: orderId, source: "WEB" },
+    select: { id: true, number: true, status: true, fulfillment: true, total: true, pointsEarned: true, telegramId: true, createdAt: true, location: { select: { name: true } } },
+  });
+  if (!o) { await send(chatId, orderLinkTexts.gone, menuButton); return true; }
+  const v = linkVerdict(o, tgId);
+  if (v === "taken") { await send(chatId, orderLinkTexts.taken, menuButton); return true; }
+  if (v === "old") { await send(chatId, orderLinkTexts.old, menuButton); return true; }
+  // условие в where: два нажатия подряд или гонка с другим аккаунтом не перезапишут чужую привязку
+  if (v === "link") {
+    const r = await prisma.order.updateMany({ where: { id: o.id, telegramId: null }, data: { telegramId: tgId } });
+    if (r.count === 0) { await send(chatId, orderLinkTexts.taken, menuButton); return true; }
+  }
+  const ny = await getNewYear();
+  const linked = orderLinkedMessage({ number: o.number, status: o.status, fulfillment: o.fulfillment, total: Number(o.total), pointsEarned: o.pointsEarned, location: o.location.name });
+  await send(chatId, ny.on ? `${linked}\n${NY_WISH}` : linked,
+    { reply_markup: { inline_keyboard: [[openApp(`/order/${o.id}`, "Открыть заказ")]] } });
+  await send(chatId, "Меню и заказ в один клик:", menuButton);
+  return true;
+}
+
+let cachedName: { at: number; name: string | null } | null = null;
+/** Имя бота для ссылки t.me/<имя>; запоминаем на час, при сбое null (тогда кнопки «в Telegram» просто нет) */
+export async function botUsername(): Promise<string | null> {
+  if (!telegramConfigured()) return null;
+  if (cachedName && Date.now() - cachedName.at < (cachedName.name ? 3600_000 : 60_000)) return cachedName.name;
+  const me = await tgCall<{ username?: string }>("getMe").catch(() => null);
+  cachedName = { at: Date.now(), name: me && me.ok ? me.result.username ?? null : null };
+  return cachedName.name;
+}
+
 // ───────────── Уведомления клиенту ─────────────
 
 /** Сообщение клиенту о заказе. Ничего не бросает: статус заказа важнее, чем доставка уведомления. */
@@ -203,7 +243,10 @@ export async function notifyOrder(orderId: string, kind: OrderKind): Promise<voi
     if (!o?.telegramId) return;
     const u = await prisma.telegramUser.findUnique({ where: { id: o.telegramId }, select: { blocked: true } });
     if (u?.blocked) return;
-    await send(o.telegramId, orderMessage(kind, { number: o.number, fulfillment: o.fulfillment, total: Number(o.total), pointsEarned: o.pointsEarned, location: o.location.name }),
+    const text = orderMessage(kind, { number: o.number, fulfillment: o.fulfillment, total: Number(o.total), pointsEarned: o.pointsEarned, location: o.location.name });
+    // в сезон добавляем тёплое слово к первому и к последнему сообщению о заказе
+    const ny = kind === "created" || kind === "COMPLETED" ? await getNewYear() : null;
+    await send(o.telegramId, ny?.on ? `${text}\n${NY_WISH}` : text,
       { reply_markup: { inline_keyboard: [[openApp(`/order/${o.id}`, "Открыть заказ")]] } });
   } catch (e) { console.error("[TELEGRAM NOTIFY]", e); }
 }

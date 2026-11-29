@@ -7,6 +7,9 @@ import { ACTIVE, FULFILL_LABEL, METHOD_LABEL, PAY_LABEL } from "@/lib/order-stat
 import { Page } from "@/components/site/Page";
 import { RepeatOrder } from "@/components/site/RepeatOrder";
 import { RememberOrder } from "@/components/site/RememberOrder";
+import { BotLink } from "@/components/site/BotLink";
+import { botUsername } from "@/services/telegram";
+import { orderBotUrl } from "@/lib/order-link";
 
 const STEPS = [["NEW", "Принят"], ["CONFIRMED", "Подтверждён"], ["PREPARING", "Готовится"], ["READY", "Готов"], ["COMPLETED", "Выдан"]] as const;
 const HINT: Record<string, (d: boolean) => string> = {
@@ -20,19 +23,23 @@ const HINT: Record<string, (d: boolean) => string> = {
 
 export const metadata = { title: "Ваш заказ", robots: { index: false, follow: false } };
 
-export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tg?: string }> }) {
   const { id } = await params;
+  const { tg } = await searchParams;
   const o = await getPublicOrder(id);
   if (!o) notFound();
   const delivery = o.fulfillment === "DELIVERY";
   const idx = STEPS.findIndex(([s]) => s === o.status);
   const cancelled = o.status === "CANCELLED";
+  // заказ ещё никто не привязал к Telegram и он не закрыт: зовём в бота, там придут статусы
+  const botUrl = !o.telegramLinked && !cancelled && o.status !== "COMPLETED" ? orderBotUrl(await botUsername(), o.id) : null;
 
   return (
     <Page>
     <div className="mx-auto max-w-2xl space-y-5">
       <RememberOrder id={o.id} />
       <AutoRefresh active={(ACTIVE as readonly string[]).includes(o.status)} />
+      {botUrl && <BotLink url={botUrl} orderId={o.id} auto={tg === "1"} />}
       <div>
         <p className="text-sm text-forest/60">{o.customerName ? `${o.customerName}, спасибо за заказ!` : "Спасибо за заказ!"}</p>
         <h1 className="text-3xl font-extrabold">Заказ №{o.number}</h1>
