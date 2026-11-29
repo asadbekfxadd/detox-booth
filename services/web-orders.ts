@@ -14,6 +14,7 @@ import { quoteDelivery } from "@/lib/delivery";
 import { mixFromModifiers } from "@/lib/mix";
 import { notifyOrder, tgDeliveryPoint } from "@/services/telegram";
 import { notifyOrderGroup } from "@/services/order-group";
+import { checkDeliveryTarget } from "@/lib/geo";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const WEB_ACTOR = { id: "web", role: "BARISTA" as Role, locationId: null }; // ручных скидок на сайте нет
@@ -69,7 +70,11 @@ export async function quoteWeb(input: unknown, locationId: string | null): Promi
 export const checkoutSchema = quoteSchema.extend({
   name: z.string().trim().min(2, "Укажите имя").max(80, "Слишком длинное имя"),
   phone: z.string().trim().min(1, "Укажите телефон"),
+  /** Подъезд, этаж, ориентир (или полный адрес, если метку поставить нельзя) */
   address: z.string().trim().max(200, "Слишком длинный адрес").optional(),
+  /** Метка на карте: куда везти заказ */
+  lat: z.number().nullable().optional(),
+  lng: z.number().nullable().optional(),
   method: z.enum(["CASH", "CARD", "ONLINE"], { error: "Выберите способ оплаты" }),
   /** Платёжный сервис для онлайн-оплаты (payme, click); не указан — первый из подключённых */
   provider: z.string().max(20).optional(),
@@ -77,7 +82,7 @@ export const checkoutSchema = quoteSchema.extend({
   /** ISO-время получения; нет — «как можно скорее» */
   scheduledFor: z.string().max(40).nullable().optional(),
   note: z.string().trim().max(300, "Комментарий слишком длинный").optional(),
-  /** Показать курьеру место на карте: берём геопозицию, сохранённую в Telegram (не из запроса) */
+  /** Старый способ: геопозиция, сохранённая в Telegram (не из запроса). Новая форма отправляет метку lat/lng */
   useGeo: z.boolean().optional(),
 });
 
@@ -87,7 +92,8 @@ export async function createWebOrder(input: unknown, locationId: string | null, 
   if (!locationId) throw new ApiError(400, "Выберите точку");
   const phone = normalizePhone(d.phone);
   if (!phone) throw new ApiError(400, "Введите телефон в формате +998 90 123 45 67");
-  if (d.fulfillment === "DELIVERY" && (d.address?.length ?? 0) < 6) throw new ApiError(400, "Укажите адрес доставки");
+  const target = d.fulfillment === "DELIVERY" ? checkDeliveryTarget(d.lat ?? undefined, d.lng ?? undefined, d.address) : null;
+  if (target && !target.ok) throw new ApiError(400, target.error);
   const online = d.method === "ONLINE" ? enabledProviders() : [];
   const provider = online.find((p) => p.id === d.provider) ?? online[0] ?? null;
   if (d.method === "ONLINE" && !provider) throw new ApiError(400, "Онлайн-оплата сейчас недоступна. Выберите оплату при получении.");
@@ -98,7 +104,7 @@ export async function createWebOrder(input: unknown, locationId: string | null, 
     scheduledFor = chk.at;
   }
   if (!(await prisma.location.findFirst({ where: { id: locationId, isActive: true } }))) throw new ApiError(400, "Эта точка сейчас не принимает заказы");
-  const geo = d.useGeo && d.fulfillment === "DELIVERY" && tg ? await tgDeliveryPoint(tg.id) : null;
+  const geo = target?.ok && target.geo ? target.geo : d.useGeo && d.fulfillment === "DELIVERY" && tg ? await tgDeliveryPoint(tg.id) : null;
 
   let customer = await prisma.customer.findUnique({ where: { phone } });
   if (!customer) {
@@ -134,7 +140,7 @@ export async function createWebOrder(input: unknown, locationId: string | null, 
       data: {
         locationId, customerId: customer.id, source: "WEB", fulfillment: d.fulfillment, status: "NEW", telegramId: tg?.id ?? null,
         subtotal, discount: disc.discount, deliveryFee, deliveryZoneId: dl.zoneId, total, promoCode: disc.promoCode,
-        address: d.fulfillment === "DELIVERY" ? d.address : null, deliveryLat: geo?.lat ?? null, deliveryLng: geo?.lng ?? null, scheduledFor, note: d.note || null,
+        address: d.fulfillment === "DELIVERY" ? d.address || null : null, deliveryLat: geo?.lat ?? null, deliveryLng: geo?.lng ?? null, scheduledFor, note: d.note || null,
         items: { create: lines.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, modifiers: l.modifiers })) },
         payments: { create: { method: d.method, status: "PENDING", amount: total, provider: provider?.id ?? null } },
       },

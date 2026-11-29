@@ -20,10 +20,10 @@ function Card({ o, mine }: { o: DeliveryRow; mine: boolean }) {
         <span className={`rounded-full px-3 py-1 text-xs font-bold ${o.stage === "onway" ? "bg-sky-100 text-sky-900" : o.stage === "cooking" ? "bg-amber-100 text-amber-900" : "bg-lime-100 text-green-900"}`}>{STAGE_LABEL[o.stage]}</span>
       </div>
       {o.scheduledFor && <p className="inline-block rounded-lg bg-sky-100 px-3 py-1 text-sm font-bold text-sky-900">Привезти к {dateTimeStr(o.scheduledFor)}</p>}
-      <p className="text-lg font-semibold">{o.address}</p>
+      <p className="text-lg font-semibold">{o.address ?? (o.geo ? "Место отмечено на карте" : "Адрес не указан, позвоните клиенту")}</p>
       {o.zone && <p className="text-sm text-neutral-600">Зона: {o.zone}</p>}
       <div className="grid grid-cols-2 gap-2">
-        {o.geo && <a href={coordMapsUrl(o.geo.lat, o.geo.lng)} target="_blank" rel="noreferrer" className="col-span-2 flex min-h-12 items-center justify-center rounded-xl bg-neutral-900 font-semibold text-white">Где клиент (по геопозиции)</a>}
+        {o.geo && <a href={coordMapsUrl(o.geo.lat, o.geo.lng)} target="_blank" rel="noreferrer" className="col-span-2 flex min-h-12 items-center justify-center rounded-xl bg-neutral-900 font-semibold text-white">Где клиент (метка на карте)</a>}
         {o.address && <a href={mapsUrl(o.address)} target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-center rounded-xl border border-neutral-300 font-semibold">На карте</a>}
         {o.phone && <a href={telHref(o.phone)} className="flex min-h-12 items-center justify-center rounded-xl border border-neutral-300 font-semibold">Позвонить</a>}
       </div>

@@ -30,3 +30,18 @@ export const kmLabel = (km: number) => (km < 1 ? `${Math.max(100, Math.round(km 
 
 /** Ссылка на карту по координатам (Яндекс Карты, как на сайте) */
 export const coordMapsUrl = (lat: number, lng: number) => `https://yandex.com/maps/?pt=${lng},${lat}&z=17&l=map`;
+
+/** Метка клиента на карте до 6 знаков (около 10 см): человек сам поставил её, куда везти заказ */
+export const pinCoord = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/** Куда везти: метка на карте или адрес текстом (нужно хотя бы одно). Неверные координаты не принимаем. */
+export function checkDeliveryTarget(lat: unknown, lng: unknown, address: string | undefined): { ok: true; geo: Coord | null } | { ok: false; error: string } {
+  const has = lat != null || lng != null;
+  if (has && !validCoord(lat, lng)) return { ok: false, error: "Не получилось прочитать отмеченное место. Отметьте его на карте ещё раз." };
+  if (has) return { ok: true, geo: { lat: pinCoord(lat as number), lng: pinCoord(lng as number) } };
+  if ((address?.trim().length ?? 0) < 6) return { ok: false, error: "Отметьте место доставки на карте" };
+  return { ok: true, geo: null };
+}
+
+/** Ссылка на карту Google по координатам */
+export const googleCoordUrl = (lat: number, lng: number) => `https://www.google.com/maps?q=${lat},${lng}`;
