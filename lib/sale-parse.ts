@@ -26,7 +26,7 @@ const PAY_WORDS: [Method, RegExp][] = [
 ];
 /** Напитки продаются от 0.5 л: меньший размер бот не выбирает ни по умолчанию, ни по просьбе. Если у позиции нет ни одного размера от 0.5 л (кофе 250/350, смузи 450), берём её собственные. */
 export const MIN_SALE_ML = 500;
-function sellableSizes(options: MatchOption[]): MatchOption[] {
+export function sellableSizes(options: MatchOption[]): MatchOption[] {
   const big = options.filter((o) => (mlOf(o.name) ?? Infinity) >= MIN_SALE_ML);
   return big.length ? big : options;
 }
