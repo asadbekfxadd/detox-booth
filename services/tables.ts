@@ -8,6 +8,7 @@ import { priceItems, cartSchema } from "@/services/pos";
 import { deductInventoryTx } from "@/lib/services/order-fulfillment";
 import { billTotal, closeBlockers, tableNote, allocate, feeOf, unpaidOrders, SERVICE_FEE_KEY } from "@/lib/table-bill";
 import { isTableToken, newTableToken, TABLE_COOKIE_HOURS } from "@/lib/tables";
+import { notifyOrderGroup } from "@/services/order-group";
 
 type Actor = { id: string; role: Role; locationId: string | null };
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -75,6 +76,7 @@ export async function createTableOrder(input: unknown, table: TableInfo) {
     });
   }, { timeout: 20000, maxWait: 10000 });
   try { await audit({ action: "TABLE_ORDER_CREATED", entity: "Order", entityId: order.id, newValue: { number: order.number, table: table.number, total: Number(order.total) } }); } catch (e) { console.error("[AUDIT ERROR]", e); }
+  void notifyOrderGroup(order.id);
   return { orderId: order.id, number: order.number };
 }
 

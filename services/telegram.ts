@@ -10,6 +10,7 @@ import { staffHelp } from "@/lib/bot-sales-messages";
 import { handlePurchaseCallback, handlePurchaseMessage, type TgCallback } from "@/services/bot-purchase";
 import { handleStaffGroupText, handleStaffText, linkStaff, staffFor } from "@/services/bot-sales";
 import { handleReportMessage } from "@/services/daily-report";
+import { handleGroupCommand, handleOrderGroupCallback } from "@/services/order-group";
 import { nearestLocation, roundCoord, validCoord, kmLabel } from "@/lib/geo";
 import { greeting, helpText, nearText, thanksGeo, kindForStatus, locationsMessage, orderMessage, ordersMessage, thanksPhone, unknownText, type OrderKind } from "@/lib/telegram-messages";
 
@@ -109,6 +110,8 @@ async function handleGroup(m: TgMessage): Promise<void> {
   const staff = await staffFor(String(m.from.id));
   if (!staff) return;
   const clean = text.replace(/@\w+/g, " ");
+  const bound = await handleGroupCommand(staff, String(m.chat.id), clean);
+  if (bound) { await send(String(m.chat.id), bound, m.message_id ? { reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } } : {}); return; }
   const rep = await handleReportMessage(staff, clean, String(m.chat.id), true, String(m.from.id));
   if (rep) {
     for (const reply of rep) await send(String(m.chat.id), reply, m.message_id ? { reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } } : {});
@@ -122,7 +125,10 @@ async function handleGroup(m: TgMessage): Promise<void> {
 
 /** Один входящий апдейт от Telegram. Ошибки наружу не пробрасываем: вебхук всегда отвечает 200, иначе Telegram будет слать апдейт повторно. */
 export async function handleUpdate(update: TgUpdate): Promise<void> {
-  if (update.callback_query) { await handlePurchaseCallback(update.callback_query); return; }
+  if (update.callback_query) {
+    if (!(await handleOrderGroupCallback(update.callback_query))) await handlePurchaseCallback(update.callback_query);
+    return;
+  }
   const my = update.my_chat_member;
   if (my && my.chat.type === "private") {
     const gone = my.new_chat_member?.status === "kicked";

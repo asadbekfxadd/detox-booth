@@ -13,6 +13,7 @@ import { recordUses, type Applied } from "@/services/promotions";
 import { quoteDelivery } from "@/lib/delivery";
 import { mixFromModifiers } from "@/lib/mix";
 import { notifyOrder, tgDeliveryPoint } from "@/services/telegram";
+import { notifyOrderGroup } from "@/services/order-group";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const WEB_ACTOR = { id: "web", role: "BARISTA" as Role, locationId: null }; // ручных скидок на сайте нет
@@ -157,6 +158,7 @@ export async function createWebOrder(input: unknown, locationId: string | null, 
   }
   await safeAudit({ action: "WEB_ORDER_CREATED", entity: "Order", entityId: order.id, newValue: { number: order.number, total: Number(order.total), fulfillment: d.fulfillment, method: d.method, promo: order.promoCode } });
   if (tg) void notifyOrder(order.id, "created");
+  void notifyOrderGroup(order.id);
   return { orderId: order.id, number: order.number, payUrl };
 }
 
