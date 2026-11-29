@@ -16,6 +16,7 @@ import { CinemaScene } from "@/components/site/CinemaScene";
 import { wideImageSet } from "@/lib/image-src";
 import { Lucky } from "@/components/site/Lucky";
 import { Icon, IconBadge, type IconName } from "@/components/site/Icon";
+import { teaMoodTile, withTeaTile } from "@/lib/tea-menu";
 
 export const dynamic = "force-dynamic";
 
@@ -111,7 +112,7 @@ export default async function HomePage() {
             <Lucky slugs={sellable.map((p) => p.slug)} />
           </div>
           <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
-            {MOODS.map((m) => (
+            {withTeaTile(MOODS, teaMoodTile(cats, sellable)).map((m) => (
               <li key={m.t}>
                 <Link href={m.href} className="pop group flex h-full min-h-36 flex-col justify-between gap-6 rounded-[1.75rem] bg-white p-4 text-forest hover:-translate-y-0.5 sm:p-6">
                   <span className={`grid h-10 w-10 place-items-center rounded-full text-forest-deep transition-transform group-hover:rotate-45 ${m.dot}`}><Icon name="arrow" size={20} /></span>
