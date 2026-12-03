@@ -31,4 +31,5 @@ export const NAV: NavItem[] = [
   { group: "Бизнес", label: "Бренд и сайт", href: "/admin/brand", perm: "settings.edit" },
   { group: "Бизнес", label: "Telegram-бот", href: "/admin/telegram", perm: "settings.edit" },
   { group: "Бизнес", label: "Настройки", href: "/admin/settings", perm: "settings.edit" },
+  { group: "Бизнес", label: "Лицензии", href: "/admin/license", perm: "license.manage" },
 ];

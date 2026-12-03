@@ -6,17 +6,18 @@ export type Permission =
   | "products.edit" | "products.cost" | "recipes.edit"
   | "inventory.view" | "inventory.edit" | "writeoffs.create" | "purchases.manage"
   | "customers.view" | "customers.manage" | "employees.manage" | "settings.edit" | "audit.view"
-  | "waiter.use" | "print.use" | "courier.use" | "reservations.manage";
+  | "waiter.use" | "print.use" | "courier.use" | "reservations.manage" | "license.manage";
 
 const ALL: Permission[] = [
   "dashboard.view","finance.view","finance.edit","orders.view","orders.manage","orders.cancel","pos.use","pos.refund",
   "products.edit","products.cost","recipes.edit","inventory.view","inventory.edit","writeoffs.create",
-  "purchases.manage","customers.view","customers.manage","employees.manage","settings.edit","audit.view","waiter.use","print.use","courier.use","reservations.manage",
+  "purchases.manage","customers.view","customers.manage","employees.manage","settings.edit","audit.view","waiter.use","print.use","courier.use","reservations.manage","license.manage",
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   OWNER: ALL,
-  ADMIN: ALL.filter((p) => p !== "finance.edit"),
+  // license.manage — только у владельца: это управление всей white-label-сетью, не локальная настройка
+  ADMIN: ALL.filter((p) => p !== "finance.edit" && p !== "license.manage"),
   MANAGER: ["dashboard.view","orders.view","orders.manage","orders.cancel","pos.use","pos.refund","products.edit","recipes.edit",
             "inventory.view","inventory.edit","writeoffs.create","purchases.manage","customers.view","customers.manage","waiter.use","print.use","courier.use","reservations.manage"],
   CASHIER: ["orders.view","orders.manage","pos.use","waiter.use","print.use","reservations.manage"],
@@ -61,6 +62,7 @@ export const ROUTE_PERMISSIONS: [string, Permission][] = [
   ["/admin/loyalty", "customers.view"],
   ["/admin/analytics", "dashboard.view"],
   ["/admin/audit", "audit.view"],
+  ["/admin/license", "license.manage"],
   ["/pos", "pos.use"],
   ["/kitchen", "orders.manage"],
   ["/waiter", "waiter.use"],
