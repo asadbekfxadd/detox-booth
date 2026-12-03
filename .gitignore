@@ -43,3 +43,6 @@ next-env.d.ts
 # desktop app
 /desktop/node_modules
 /desktop/dist
+
+# реестр клиентских копий (не коммитить)
+/scripts/clients.tsv

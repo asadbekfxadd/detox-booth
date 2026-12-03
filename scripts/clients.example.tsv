@@ -1,0 +1,7 @@
+# Реестр клиентских копий для scripts/redeploy-all.sh
+# Поля через TAB:  имя	environmentId	serviceId
+# ID берутся в Railway: Project → Settings (projectId), сервис в URL, environment в настройках.
+# Скопируй этот файл в scripts/clients.tsv и впиши своих клиентов. clients.tsv в git не коммить.
+#
+# Пример:
+Vitamin B Graff	462d7619-e436-4bf0-adf6-f1e237739e45	6c9bcf8f-7946-4da4-afbb-e7bc5c631108
