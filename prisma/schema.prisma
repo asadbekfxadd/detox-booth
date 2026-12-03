@@ -971,3 +971,31 @@ model BotDraft {
   @@unique([chatId, messageId])
   @@index([createdAt])
 }
+
+enum LicenseStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+/// Лицензия white-label-копии. Строки живут ТОЛЬКО на authority-сервере (где задан LICENSE_PRIVATE_KEY).
+/// Клиентская копия здесь ничего не хранит: она спрашивает authority и проверяет подпись ответа вшитым публичным ключом.
+model License {
+  id         String        @id @default(cuid())
+  /// ключ, который прописывается в env LICENSE_KEY у клиентской копии
+  key        String        @unique
+  /// кому выдана (кафе/клиент)
+  client     String
+  /// домены, на которых этой копии разрешено работать
+  domains    String[]
+  status     LicenseStatus @default(ACTIVE)
+  expiresAt  DateTime
+  note       String?
+  /// когда копия последний раз успешно проверялась — видно «живые» и «потухшие» точки
+  lastSeenAt DateTime?
+  lastSeenIp String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@index([status])
+}
